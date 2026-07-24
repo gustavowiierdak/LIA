@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, ArrowUpRight, BellRing, CalendarDays, Clock3, ListChecks, RefreshCw, Settings2, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, BellRing, Brain, CalendarDays, Clock3, ListChecks, MapPin, RefreshCw, Settings2, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,7 +12,8 @@ type Appointment = { id: string; title: string; description: string | null; star
 type Task = { id: string; title: string; priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT"; dueAt: string | null };
 type Reminder = { id: string; message: string; scheduledAt: string };
 type Action = { id: string; action: string; status: string; createdAt: string };
-type Dashboard = { user: { name: string | null; phone: string; timezone: string }; preferences: { reminderAdvanceMinutes: number }; today: { appointments: Appointment[]; tasks: Task[]; reminders: Reminder[]; priorities: Task[]; overdueCount: number }; calendar: Appointment[]; summary: string; actions: Action[] };
+type Personalization = { name: string | null; preference: string | null; location: string | null; memoryUpdatedAt: string | null; focus: string };
+type Dashboard = { user: { name: string | null; phone: string; timezone: string }; preferences: { reminderAdvanceMinutes: number }; personalization: Personalization; today: { appointments: Appointment[]; tasks: Task[]; reminders: Reminder[]; priorities: Task[]; overdueCount: number }; calendar: Appointment[]; summary: string; actions: Action[] };
 
 const timeFormatter = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const dateFormatter = new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "short" });
@@ -32,6 +33,11 @@ function AgendaCard({ appointments }: { appointments: Appointment[] }) {
 
 function PrioritiesCard({ priorities, overdueCount }: { priorities: Task[]; overdueCount: number }) {
   return <Card><CardHeader><CardTitle className="flex items-center gap-2"><Sparkles className="size-5 text-primary" aria-hidden="true" />Prioridades</CardTitle><CardDescription>O que merece sua atenção primeiro</CardDescription></CardHeader><CardContent>{priorities.length === 0 ? <Empty>Nenhuma prioridade destacada hoje.</Empty> : <div className="space-y-3">{priorities.map((task) => <div key={task.id} className="flex items-center gap-3 rounded-md bg-muted/60 px-3 py-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-primary"><ListChecks className="size-4" aria-hidden="true" /></span><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{task.title}</p>{task.dueAt ? <p className="mt-0.5 text-xs text-muted-foreground">Prazo {formatDate(task.dueAt)}</p> : null}</div><Badge variant={priorityVariant(task.priority)}>{priorityLabel(task.priority)}</Badge></div>)}</div>}</CardContent>{overdueCount > 0 ? <CardFooter className="border-t"><p className="flex items-center gap-2 text-xs text-warning-foreground"><AlertTriangle className="size-4" aria-hidden="true" />{overdueCount} tarefa{overdueCount === 1 ? " atrasada" : "s atrasadas"}</p></CardFooter> : null}</Card>;
+}
+
+function MemoryCard({ personalization }: { personalization: Personalization }) {
+  const hasFacts = Boolean(personalization.preference || personalization.location);
+  return <Card id="memoria"><CardHeader><div><CardTitle className="flex items-center gap-2"><Brain className="size-5 text-primary" aria-hidden="true" />Seu contexto</CardTitle><CardDescription>Detalhes que a LIA usa para deixar sua organização mais útil</CardDescription></div></CardHeader><CardContent className="flex flex-col gap-4"><p className="text-sm font-medium leading-6 text-foreground">{personalization.focus}</p>{hasFacts ? <div className="flex flex-wrap gap-2">{personalization.preference ? <Badge variant="secondary">Prefere: {personalization.preference}</Badge> : null}{personalization.location ? <Badge variant="secondary"><MapPin aria-hidden="true" />{personalization.location}</Badge> : null}</div> : <p className="text-sm leading-6 text-muted-foreground">Conforme você conversa pelo WhatsApp, a LIA aprende suas preferências para personalizar este espaço.</p>}</CardContent><CardFooter className="border-t"><p className="text-xs text-muted-foreground">Para apagar a memória, envie “apague minha memória” pelo WhatsApp.</p></CardFooter></Card>;
 }
 
 function CalendarView({ appointments }: { appointments: Appointment[] }) {
@@ -70,6 +76,6 @@ export function PersonalDashboard() {
   useEffect(() => { void load(); }, [load]);
   if (error) return <Card className="border-warning/30 bg-warning-bg"><CardHeader><CardTitle className="flex items-center gap-2 text-warning-foreground"><AlertTriangle aria-hidden="true" />Não foi possível carregar seu espaço</CardTitle><CardDescription className="text-warning-foreground/80">{error}</CardDescription></CardHeader><CardFooter><Button variant="outline" onClick={() => void load()}><RefreshCw data-icon="inline-start" />Tentar novamente</Button></CardFooter></Card>;
   if (!dashboard) return <Loading />;
-  const name = dashboard.user.name?.split(" ")[0];
-  return <div className="space-y-6"><div className="flex flex-col justify-between gap-5 md:flex-row md:items-end"><div><h1 className="font-display text-4xl font-medium tracking-[-0.05em] text-foreground">{name ? `Bom dia, ${name}.` : "Bom dia."}</h1><p className="mt-2 max-w-xl text-sm text-muted-foreground">{dashboard.summary}</p></div><Button variant="outline" onClick={() => void load()}><RefreshCw data-icon="inline-start" />Atualizar</Button></div><div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.6fr)]"><AgendaCard appointments={dashboard.today.appointments} /><PrioritiesCard priorities={dashboard.today.priorities} overdueCount={dashboard.today.overdueCount} /></div><SecondaryLists tasks={dashboard.today.tasks} reminders={dashboard.today.reminders} /><CalendarView appointments={dashboard.calendar} /><HistoryCard actions={dashboard.actions} /><PreferencesCard dashboard={dashboard} onSaved={load} /><div className="flex items-center justify-center gap-2 pb-4 text-center font-mono text-[10px] text-muted-foreground"><ArrowUpRight className="size-3.5 text-primary" aria-hidden="true" />Organize seu dia pelo WhatsApp com a LIA.</div></div>;
+  const name = dashboard.personalization.name?.split(" ")[0] ?? dashboard.user.name?.split(" ")[0];
+  return <div className="space-y-6"><div className="flex flex-col justify-between gap-5 md:flex-row md:items-end"><div><h1 className="font-display text-4xl font-medium tracking-[-0.05em] text-foreground">{name ? `Bom dia, ${name}.` : "Bom dia."}</h1><p className="mt-2 max-w-xl text-sm text-muted-foreground">{dashboard.summary}</p></div><Button variant="outline" onClick={() => void load()}><RefreshCw data-icon="inline-start" />Atualizar</Button></div><div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.6fr)]"><AgendaCard appointments={dashboard.today.appointments} /><div className="flex flex-col gap-5"><PrioritiesCard priorities={dashboard.today.priorities} overdueCount={dashboard.today.overdueCount} /><MemoryCard personalization={dashboard.personalization} /></div></div><SecondaryLists tasks={dashboard.today.tasks} reminders={dashboard.today.reminders} /><CalendarView appointments={dashboard.calendar} /><HistoryCard actions={dashboard.actions} /><PreferencesCard dashboard={dashboard} onSaved={load} /><div className="flex items-center justify-center gap-2 pb-4 text-center font-mono text-[10px] text-muted-foreground"><ArrowUpRight className="size-3.5 text-primary" aria-hidden="true" />Organize seu dia pelo WhatsApp com a LIA.</div></div>;
 }

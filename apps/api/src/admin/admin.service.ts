@@ -74,19 +74,39 @@ export class AdminService {
   }
 
   async operations() {
-    const [users, pendingReminders, failedReminders, actionsToday] = await Promise.all([
+    const now = new Date();
+    const last24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const staleReminderCutoff = new Date(now.getTime() - 5 * 60 * 1000);
+    const [users, pendingReminders, failedReminders, actionsToday, staleReminders, aiFailures, deliveryFailures, ai, whatsapp] = await Promise.all([
       this.prisma.user.count(),
       this.prisma.reminder.count({ where: { status: "PENDING" } }),
       this.prisma.reminder.count({ where: { status: "FAILED" } }),
-      this.prisma.actionLog.count({ where: { createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } } }),
+      this.prisma.actionLog.count({ where: { createdAt: { gte: last24Hours } } }),
+      this.prisma.reminder.count({ where: { status: "PENDING", scheduledAt: { lt: staleReminderCutoff } } }),
+      this.prisma.actionLog.count({ where: { action: "ai_failed", createdAt: { gte: last24Hours } } }),
+      this.prisma.actionLog.count({ where: { action: { in: ["message_send_failed", "reminder_delivery_failed"] }, createdAt: { gte: last24Hours } } }),
+      this.aiConfiguration.status(),
+      this.whatsappConfiguration.status(),
     ]);
-    const whatsapp = await this.whatsappConfiguration.status();
+    const activeProvider = whatsapp.provider === "meta" ? whatsapp.meta : whatsapp.evolution;
+    const notifications: Array<{ id: string; severity: "info" | "warning" | "critical"; title: string; description: string; href?: string; actionLabel?: string }> = [];
+    if (!ai.configured) notifications.push({ id: "ai-not-configured", severity: "critical", title: "IA da LIA não configurada", description: "Adicione uma chave válida para que as mensagens do WhatsApp possam ser interpretadas.", href: "/admin/settings", actionLabel: "Configurar IA" });
+    if (!activeProvider.configured) notifications.push({ id: "channel-not-configured", severity: "critical", title: "Canal do WhatsApp incompleto", description: `A configuração da ${whatsapp.provider === "meta" ? "Meta" : "Evolution"} ainda precisa ser concluída.`, href: "/admin/settings", actionLabel: "Revisar canal" });
+    if (failedReminders) notifications.push({ id: "failed-reminders", severity: "critical", title: `${failedReminders} lembrete${failedReminders === 1 ? " com falha" : "s com falha"}`, description: "Há envios que não foram concluídos e podem ser reenfileirados com segurança.", href: "/admin/reminders", actionLabel: "Ver lembretes" });
+    if (staleReminders) notifications.push({ id: "stale-reminders", severity: "warning", title: `${staleReminders} lembrete${staleReminders === 1 ? " aguardando há mais de 5 minutos" : "s aguardando há mais de 5 minutos"}`, description: "Verifique se o worker e o Redis estão ativos para retomar a fila.", href: "/admin/reminders", actionLabel: "Abrir fila" });
+    if (aiFailures) notifications.push({ id: "ai-failures", severity: "warning", title: `${aiFailures} falha${aiFailures === 1 ? " recente" : "s recentes"} da IA`, description: "A LIA não conseguiu concluir algumas interpretações nas últimas 24 horas.", href: "/admin/actions", actionLabel: "Ver histórico" });
+    if (deliveryFailures) notifications.push({ id: "delivery-failures", severity: "warning", title: `${deliveryFailures} falha${deliveryFailures === 1 ? " de envio" : "s de envio"}`, description: "Algumas respostas ou lembretes não chegaram ao WhatsApp nas últimas 24 horas.", href: "/admin/actions", actionLabel: "Ver histórico" });
+    if (!notifications.length) notifications.push({ id: "all-clear", severity: "info", title: "Operação em ordem", description: "Nenhuma pendência crítica foi identificada na fila, nos envios ou na IA nas últimas 24 horas." });
     return {
       provider: whatsapp.provider,
       users,
       pendingReminders,
       failedReminders,
       actionsToday,
+      staleReminders,
+      aiFailures,
+      deliveryFailures,
+      notifications,
       worker: "BullMQ · Redis · lembretes + resumo diário",
     };
   }
