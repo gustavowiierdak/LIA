@@ -1,0 +1,47 @@
+{
+  "name": "@assessor/api",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "node ../../node_modules/ts-node/dist/bin.js src/main.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "lint": "eslint \"src/**/*.ts\"",
+    "admin:seed": "node ../../node_modules/ts-node/dist/bin.js src/auth/seed-admin.ts"
+  },
+  "dependencies": {
+    "@assessor/contracts": "*",
+    "@assessor/database": "*",
+    "@nestjs/bullmq": "^11.0.4",
+    "@nestjs/common": "^11.0.11",
+    "@nestjs/config": "^4.0.0",
+    "@nestjs/core": "^11.0.11",
+    "@nestjs/jwt": "^11.0.2",
+    "@nestjs/platform-express": "^11.0.11",
+    "axios": "^1.8.4",
+    "bcrypt": "^6.0.0",
+    "bullmq": "^5.80.10",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
+    "ioredis": "^5.11.1",
+    "openai": "^6.48.0",
+    "reflect-metadata": "^0.2.2",
+    "rrule": "^2.8.1",
+    "rxjs": "^7.8.2",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.5",
+    "@nestjs/schematics": "^11.0.0",
+    "@nestjs/testing": "^11.0.11",
+    "@types/bcrypt": "^5.0.2",
+    "@types/express": "^5.0.1",
+    "@types/node": "^22.14.1",
+    "eslint": "^9.23.0",
+    "eslint-config-prettier": "^10.1.1",
+    "eslint-plugin-prettier": "^5.2.3",
+    "prettier": "^3.5.3",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.8.2"
+  }
+}

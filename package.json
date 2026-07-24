@@ -1,0 +1,25 @@
+{
+  "name": "ai-assessor-whatsapp",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web,worker -c blue,green,magenta \"npm run dev -w @assessor/api\" \"npm run dev -w @assessor/web\" \"npm run dev -w @assessor/worker\"",
+    "build": "npm run build -w @assessor/contracts && npm run build -w @assessor/api && npm run build -w @assessor/worker && npm run build -w @assessor/web",
+    "db:generate": "npm run generate -w @assessor/database",
+    "db:migrate": "npm run migrate -w @assessor/database",
+    "lint": "npm run lint -ws --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "defaults": "^2.0.2",
+    "depd": "~2.0.0",
+    "inherits": "~2.0.4",
+    "setprototypeof": "~1.2.0",
+    "statuses": "~2.0.2",
+    "toidentifier": "~1.0.1"
+  }
+}

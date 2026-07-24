@@ -1,0 +1,22 @@
+{
+  "name": "@assessor/worker",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "node ../../node_modules/ts-node/dist/bin.js src/main.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@assessor/database": "*",
+    "axios": "^1.8.4",
+    "bullmq": "^5.58.5",
+    "ioredis": "^5.6.1",
+    "rrule": "^2.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.14",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.8.2"
+  }
+}

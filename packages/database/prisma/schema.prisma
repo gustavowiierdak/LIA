@@ -1,0 +1,245 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CANCELLED
+  COMPLETED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum ReminderStatus {
+  PENDING
+  PROCESSING
+  SENT
+  CANCELLED
+  FAILED
+}
+
+enum ActionStatus {
+  PENDING_CONFIRMATION
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  OPERATIONS
+  SUPPORT
+  READ_ONLY
+}
+
+enum ConfirmationStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+}
+
+enum ConversationRole {
+  USER
+  ASSISTANT
+  TOOL
+}
+
+model User {
+  id           String           @id @default(uuid())
+  name         String?
+  whatsappId   String           @unique
+  phone        String           @unique
+  timezone     String           @default("America/Sao_Paulo")
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  appointments Appointment[]
+  tasks        Task[]
+  reminders    Reminder[]
+  preferences  UserPreference[]
+  actionLogs   ActionLog[]
+  confirmations Confirmation[]
+  portalAccessTokens PortalAccessToken[]
+  conversationMessages ConversationMessage[]
+  memory UserMemory?
+  adminAudits  AdminAuditLog[]  @relation("AdminTarget")
+  @@index([phone])
+}
+
+model PortalAccessToken {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, expiresAt])
+  @@index([expiresAt, usedAt])
+}
+
+model ConversationMessage {
+  id        String           @id @default(uuid())
+  userId    String
+  role      ConversationRole
+  content   String
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+}
+
+model UserMemory {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  summary   String   @default("")
+  facts     Json     @default("{}")
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Confirmation {
+  id        String             @id @default(uuid())
+  userId    String
+  action    String
+  input     Json
+  status    ConfirmationStatus @default(PENDING)
+  expiresAt DateTime
+  createdAt DateTime           @default(now())
+  confirmedAt DateTime?
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, status, expiresAt])
+}
+
+model Appointment {
+  id          String            @id @default(uuid())
+  userId      String
+  title       String
+  description String?
+  startAt     DateTime
+  endAt       DateTime
+  status      AppointmentStatus @default(SCHEDULED)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reminders   Reminder[]
+  @@index([userId, startAt])
+}
+
+model Task {
+  id          String       @id @default(uuid())
+  userId      String
+  title       String
+  description String?
+  priority    TaskPriority @default(MEDIUM)
+  status      TaskStatus   @default(PENDING)
+  dueAt       DateTime?
+  completedAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reminders   Reminder[]
+  @@index([userId, status, dueAt])
+}
+
+model Reminder {
+  id             String         @id @default(uuid())
+  userId         String
+  appointmentId  String?
+  taskId         String?
+  message        String
+  scheduledAt    DateTime
+  recurrenceRule String?
+  status         ReminderStatus @default(PENDING)
+  sentAt         DateTime?
+  idempotencyKey String         @unique
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointment    Appointment?   @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  task           Task?          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  @@index([userId, scheduledAt, status])
+}
+
+model UserPreference {
+  id        String   @id @default(uuid())
+  userId    String
+  key       String
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([userId, key])
+}
+
+model ActionLog {
+  id        String       @id @default(uuid())
+  userId    String
+  action    String
+  input     Json
+  output    Json?
+  status    ActionStatus
+  createdAt DateTime     @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+}
+
+model AdminUser {
+  id           String          @id @default(uuid())
+  name         String
+  email        String          @unique
+  passwordHash String
+  role         AdminRole       @default(SUPPORT)
+  isActive     Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  auditLogs    AdminAuditLog[]
+}
+
+model AdminAuditLog {
+  id           String    @id @default(uuid())
+  adminUserId  String
+  targetUserId String?
+  action       String
+  metadata     Json?
+  createdAt    DateTime  @default(now())
+  adminUser    AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  targetUser   User?     @relation("AdminTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+  @@index([adminUserId, createdAt])
+  @@index([targetUserId, createdAt])
+}
+
+model AdminSetting {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model WebhookEvent {
+  id           String   @id @default(uuid())
+  provider     String
+  externalId   String
+  payload      Json
+  processedAt  DateTime?
+  createdAt    DateTime @default(now())
+  @@unique([provider, externalId])
+}
