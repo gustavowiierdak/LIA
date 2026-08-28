@@ -1,8 +1,9 @@
-import { Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { RemindersService } from "../reminders/reminders.service";
 import { AiConfigurationService } from "../configuration/ai-configuration.service";
 import { WhatsAppConfigurationService } from "../configuration/whatsapp-configuration.service";
+import type { UpdateAdminUserDto } from "./dto/update-admin-user.dto";
 
 @Injectable()
 export class AdminService {
@@ -31,10 +32,123 @@ export class AdminService {
 
   users(query?: string) {
     return this.prisma.user.findMany({
-      where: query ? { OR: [{ name: { contains: query, mode: "insensitive" } }, { phone: { contains: query } }, { whatsappId: { contains: query } }] } : undefined,
-      orderBy: { createdAt: "desc" },
+      where: query ? { OR: [{ name: { contains: query, mode: "insensitive" } }, { phone: { contains: query } }, { whatsappId: { contains: query } }, { whatsappIdentities: { some: { externalId: { contains: query } } } }] } : undefined,
+      orderBy: { lastSeenAt: "desc" },
       take: 50,
-      select: { id: true, name: true, phone: true, whatsappId: true, timezone: true, createdAt: true, _count: { select: { appointments: true, tasks: true } } },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        whatsappId: true,
+        timezone: true,
+        isActive: true,
+        firstContactAt: true,
+        lastSeenAt: true,
+        onboardingCompletedAt: true,
+        createdAt: true,
+        whatsappIdentities: {
+          orderBy: [{ isPrimary: "desc" }, { verifiedAt: "desc" }],
+          select: { id: true, provider: true, externalId: true, phone: true, isPrimary: true, verifiedAt: true },
+        },
+        _count: { select: { appointments: true, tasks: true } },
+      },
+    });
+  }
+
+  async updateUser(userId: string, input: UpdateAdminUserDto) {
+    const current = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { whatsappIdentities: true },
+    });
+    if (!current) throw new NotFoundException("Usuário não encontrado.");
+    if (!this.isValidTimezone(input.timezone)) throw new BadRequestException("Informe um fuso horário válido, como America/Sao_Paulo.");
+
+    const phone = input.phone ? this.normalizeIdentifier(input.phone) : undefined;
+    const whatsappId = input.whatsappId ? this.normalizeIdentifier(input.whatsappId) : undefined;
+    if ((input.provider && !whatsappId) || (whatsappId && !input.provider)) {
+      throw new BadRequestException("Informe juntos o provedor e o identificador do WhatsApp.");
+    }
+
+    if (phone || whatsappId) {
+      const collision = await this.prisma.user.findFirst({
+        where: {
+          id: { not: userId },
+          OR: [
+            ...(phone ? [{ phone }] : []),
+            ...(whatsappId ? [{ whatsappId }] : []),
+          ],
+        },
+        select: { id: true },
+      });
+      if (collision) throw new ConflictException("Esse número já está vinculado a outro usuário.");
+    }
+
+    if (input.provider && whatsappId) {
+      const identityCollision = await this.prisma.whatsAppIdentity.findUnique({
+        where: { provider_externalId: { provider: input.provider, externalId: whatsappId } },
+        select: { userId: true },
+      });
+      if (identityCollision && identityCollision.userId !== userId) {
+        throw new ConflictException("Esse identificador já está vinculado a outro usuário.");
+      }
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          ...(input.name !== undefined ? {
+            name: input.name.trim() || null,
+            onboardingCompletedAt: input.name.trim() ? current.onboardingCompletedAt ?? new Date() : null,
+          } : {}),
+          ...(phone ? { phone } : {}),
+          ...(whatsappId ? { whatsappId } : {}),
+          ...(input.timezone ? { timezone: input.timezone } : {}),
+          ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        },
+      });
+
+      if (phone) {
+        await tx.whatsAppIdentity.updateMany({
+          where: { userId, isPrimary: true },
+          data: { phone },
+        });
+      }
+
+      if (input.provider && whatsappId) {
+        const providerIdentity = current.whatsappIdentities.find((identity) => identity.provider === input.provider);
+        if (providerIdentity) {
+          await tx.whatsAppIdentity.update({
+            where: { id: providerIdentity.id },
+            data: { externalId: whatsappId, phone: phone ?? current.phone, isPrimary: true, verifiedAt: new Date() },
+          });
+        } else {
+          await tx.whatsAppIdentity.create({
+            data: { userId, provider: input.provider, externalId: whatsappId, phone: phone ?? current.phone, isPrimary: true },
+          });
+        }
+      }
+    });
+
+    return this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        whatsappId: true,
+        timezone: true,
+        isActive: true,
+        firstContactAt: true,
+        lastSeenAt: true,
+        onboardingCompletedAt: true,
+        createdAt: true,
+        whatsappIdentities: {
+          orderBy: [{ isPrimary: "desc" }, { verifiedAt: "desc" }],
+          select: { id: true, provider: true, externalId: true, phone: true, isPrimary: true, verifiedAt: true },
+        },
+        _count: { select: { appointments: true, tasks: true } },
+      },
     });
   }
 
@@ -112,4 +226,18 @@ export class AdminService {
   }
 
   retryReminder(reminderId: string) { return this.remindersService.retry(reminderId); }
+
+  private normalizeIdentifier(value: string) {
+    return value.replace(/\D/g, "");
+  }
+
+  private isValidTimezone(value?: string) {
+    if (!value) return true;
+    try {
+      new Intl.DateTimeFormat("pt-BR", { timeZone: value }).format();
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }

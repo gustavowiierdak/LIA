@@ -38,8 +38,7 @@ export class MemoryService {
     return { cleared: true };
   }
 
-  private async updateFacts(userId: string, content: string) {
-    const facts = this.extractFacts(content);
+  async rememberFacts(userId: string, facts: MemoryFacts) {
     if (!Object.keys(facts).length) return;
     const current = await this.prisma.userMemory.findUnique({ where: { userId }, select: { facts: true } });
     const merged = { ...this.parseFacts(current?.facts), ...facts };
@@ -48,6 +47,11 @@ export class MemoryService {
       create: { userId, facts: merged },
       update: { facts: merged },
     });
+  }
+
+  private async updateFacts(userId: string, content: string) {
+    const facts = this.extractFacts(content);
+    await this.rememberFacts(userId, facts);
   }
 
   private async compactIfNeeded(userId: string) {

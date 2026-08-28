@@ -63,24 +63,49 @@ enum ConversationRole {
 }
 
 model User {
-  id           String           @id @default(uuid())
-  name         String?
-  whatsappId   String           @unique
-  phone        String           @unique
-  timezone     String           @default("America/Sao_Paulo")
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
-  appointments Appointment[]
-  tasks        Task[]
-  reminders    Reminder[]
-  preferences  UserPreference[]
-  actionLogs   ActionLog[]
-  confirmations Confirmation[]
-  portalAccessTokens PortalAccessToken[]
+  id                    String             @id @default(uuid())
+  name                  String?
+  whatsappId            String             @unique
+  phone                 String             @unique
+  timezone              String             @default("America/Sao_Paulo")
+  isActive              Boolean            @default(true)
+  firstContactAt        DateTime           @default(now())
+  lastSeenAt            DateTime           @default(now())
+  onboardingCompletedAt DateTime?
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+  appointments          Appointment[]
+  tasks                 Task[]
+  reminders             Reminder[]
+  preferences           UserPreference[]
+  actionLogs            ActionLog[]
+  confirmations         Confirmation[]
+  portalAccessTokens    PortalAccessToken[]
   conversationMessages ConversationMessage[]
-  memory UserMemory?
-  adminAudits  AdminAuditLog[]  @relation("AdminTarget")
+  whatsappIdentities    WhatsAppIdentity[]
+  memory                UserMemory?
+  adminAudits           AdminAuditLog[]    @relation("AdminTarget")
+
   @@index([phone])
+  @@index([isActive, lastSeenAt])
+}
+
+model WhatsAppIdentity {
+  id         String   @id @default(uuid())
+  userId     String
+  provider   String
+  externalId String
+  phone      String
+  isPrimary  Boolean  @default(true)
+  verifiedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, externalId])
+  @@unique([userId, provider])
+  @@index([phone])
+  @@index([userId, isPrimary])
 }
 
 model PortalAccessToken {

@@ -78,12 +78,20 @@ export class AiConfigurationService {
 
     try {
       const client = new OpenAI({ apiKey: runtime.apiKey });
-      await client.models.retrieve(runtime.model);
+      // Consultar os metadados do modelo valida apenas a chave. Uma conta sem
+      // créditos ainda consegue responder a essa consulta, embora falhe ao
+      // processar mensagens. O teste precisa executar a mesma operação usada
+      // pela LIA para representar a conexão real.
+      await client.chat.completions.create({
+        model: runtime.model,
+        messages: [{ role: "user", content: "Responda somente OK." }],
+        max_completion_tokens: 16,
+      });
       return {
         status: "connected",
         model: runtime.model,
         checkedAt,
-        message: "Chave e modelo respondendo corretamente.",
+        message: "Chave, saldo e modelo respondendo corretamente.",
       };
     } catch (error) {
       return {
@@ -155,9 +163,14 @@ export class AiConfigurationService {
 
   private connectionErrorMessage(error: unknown) {
     const status = typeof error === "object" && error && "status" in error && typeof error.status === "number" ? error.status : undefined;
+    const code = typeof error === "object" && error && "code" in error && typeof error.code === "string" ? error.code : undefined;
+    const message = typeof error === "object" && error && "message" in error && typeof error.message === "string" ? error.message : "";
     if (status === 401 || status === 403) return "A OpenAI recusou a chave informada. Confira a chave da API.";
     if (status === 404) return "A chave está válida, mas o modelo configurado não está disponível para este projeto.";
-    if (status === 429) return "A OpenAI está temporariamente limitando as requisições. Tente novamente em instantes.";
+    if (status === 429 && (code === "insufficient_quota" || /quota|billing/i.test(message))) {
+      return "A chave foi reconhecida, mas a conta da OpenAI está sem cota ou saldo disponível.";
+    }
+    if (status === 429) return "A OpenAI limitou temporariamente as requisições. Aguarde um instante e teste novamente.";
     if (status && status >= 500) return "A OpenAI está indisponível no momento. Tente novamente em instantes.";
     return "Não foi possível alcançar a OpenAI. Verifique a internet, a chave e o modelo configurado.";
   }

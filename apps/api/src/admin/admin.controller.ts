@@ -12,6 +12,7 @@ import { AssistantProfileConfigurationService } from "../configuration/assistant
 import { UpdateAiSettingsDto } from "./dto/update-ai-settings.dto";
 import { UpdateAssistantProfileDto } from "./dto/update-assistant-profile.dto";
 import { UpdateWhatsAppSettingsDto } from "./dto/update-whatsapp-settings.dto";
+import { UpdateAdminUserDto } from "./dto/update-admin-user.dto";
 import { WhatsAppConfigurationService } from "../configuration/whatsapp-configuration.service";
 
 @Controller("admin")
@@ -28,6 +29,26 @@ export class AdminController {
 
   @Get("overview") overview() { return this.admin.overview(); }
   @Get("users") users(@Query("q") query?: string) { return this.admin.users(query); }
+
+  @Patch("users/:userId")
+  @AdminRoles(AdminRole.SUPER_ADMIN)
+  async updateUser(
+    @Param("userId") userId: string,
+    @Body() input: UpdateAdminUserDto,
+    @CurrentAdmin() admin: AdminRequest["admin"],
+  ) {
+    const user = await this.admin.updateUser(userId, input);
+    await this.audit.record(admin!.id, "user_identity_updated", userId, {
+      nameUpdated: input.name !== undefined,
+      phoneUpdated: input.phone !== undefined,
+      whatsappIdUpdated: input.whatsappId !== undefined,
+      timezoneUpdated: input.timezone !== undefined,
+      statusUpdated: input.isActive !== undefined,
+      provider: input.provider,
+    });
+    return user;
+  }
+
   @Get("actions") actions() { return this.admin.actionLogs(); }
   @Get("reminders") reminders() { return this.admin.reminders(); }
   @Get("integrations") integrations() { return this.admin.integrations(); }
