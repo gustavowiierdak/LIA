@@ -8,10 +8,12 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@assessor/contracts": "*",
     "@assessor/database": "*",
     "axios": "^1.8.4",
     "bullmq": "^5.58.5",
     "ioredis": "^5.6.1",
+    "openai": "^6.48.0",
     "rrule": "^2.8.1"
   },
   "devDependencies": {

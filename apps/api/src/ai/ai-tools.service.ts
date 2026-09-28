@@ -6,21 +6,28 @@ import { RemindersService } from "../reminders/reminders.service";
 import { TasksService } from "../tasks/tasks.service";
 import { PortalAuthService } from "../portal/portal-auth.service";
 import { MemoryService } from "../memory/memory.service";
+import { InformationRoutinesService } from "../information-routines/information-routines.service";
 
 const toolNameSchema = z.enum([
   "create_appointment", "list_appointments", "update_appointment", "cancel_appointment", "find_available_time",
   "create_task", "list_tasks", "complete_task", "delete_task", "create_reminder", "list_reminders",
-  "cancel_reminder", "organize_day", "generate_daily_summary",
+  "cancel_reminder", "update_routine", "organize_day", "generate_daily_summary",
+  "complete_appointment",
   "create_portal_link", "clear_memory",
+  "create_information_routine", "list_information_routines", "update_information_routine", "cancel_information_routine",
+  "get_user_location", "set_user_location", "clear_user_location",
 ]);
 
 const appointmentIdSchema = z.object({ appointmentId: z.string().uuid() });
 const taskIdSchema = z.object({ taskId: z.string().uuid() });
 const reminderIdSchema = z.object({ reminderId: z.string().uuid() });
+const routineChangeSchema = reminderIdSchema.extend({ intervalMinutes: z.number().int().min(1).max(1440) });
 const appointmentListSchema = z.object({ from: z.string().datetime().optional(), to: z.string().datetime().optional() });
 const taskListSchema = z.object({ status: z.enum(["PENDING", "COMPLETED", "CANCELLED"]).optional() });
 const availableTimeSchema = z.object({ fromAt: z.string().datetime(), toAt: z.string().datetime(), durationMinutes: z.number().int().min(15).max(480) });
 const daySchema = z.object({ date: z.string().date().optional() });
+const informationRoutineIdSchema = z.object({ routineId: z.string().uuid() });
+const userLocationSchema = z.object({ location: z.string().trim().min(2).max(120) });
 
 export type AiToolName = z.infer<typeof toolNameSchema>;
 
@@ -33,6 +40,7 @@ export class AiToolsService {
     private readonly reminders: RemindersService,
     private readonly portalAuth: PortalAuthService,
     private readonly memory: MemoryService,
+    private readonly informationRoutines: InformationRoutinesService,
   ) {}
 
   async execute(userId: string, rawToolName: string, input: unknown) {
@@ -51,7 +59,8 @@ export class AiToolsService {
       orderBy: { createdAt: "desc" },
     });
     if (!confirmation) throw new NotFoundException("Não encontrei nenhuma confirmação pendente.");
-    return this.confirm(userId, confirmation.id);
+    const result = await this.confirm(userId, confirmation.id);
+    return { action: confirmation.action as AiToolName, result };
   }
 
   async confirm(userId: string, confirmationId: string) {
@@ -73,6 +82,7 @@ export class AiToolsService {
       case "list_appointments": { const v = appointmentListSchema.parse(input); return this.appointments.list(userId, v.from ? new Date(v.from) : undefined, v.to ? new Date(v.to) : undefined); }
       case "update_appointment": return this.requestConfirmation(userId, toolName, input);
       case "cancel_appointment": return this.requestConfirmation(userId, toolName, appointmentIdSchema.parse(input));
+      case "complete_appointment": { const v = appointmentIdSchema.parse(input); return this.appointments.complete(userId, v.appointmentId); }
       case "find_available_time": return this.findAvailableTime(userId, availableTimeSchema.parse(input));
       case "create_task": return this.tasks.create(userId, input);
       case "list_tasks": { const v = taskListSchema.parse(input); return this.tasks.list(userId, v.status); }
@@ -81,10 +91,23 @@ export class AiToolsService {
       case "create_reminder": return this.reminders.create(userId, input);
       case "list_reminders": return this.reminders.list(userId);
       case "cancel_reminder": return this.requestConfirmation(userId, toolName, reminderIdSchema.parse(input));
+      case "update_routine": {
+        const v = routineChangeSchema.parse(input);
+        const preview = await this.reminders.previewRoutineChange(userId, v.reminderId, v.intervalMinutes);
+        await this.prisma.confirmation.updateMany({ where: { userId, action: "update_routine", status: "PENDING" }, data: { status: "EXPIRED" } });
+        return { ...await this.requestConfirmation(userId, toolName, v), message: preview.source.message, previousRule: preview.source.recurrenceRule, recurrenceRule: preview.recurrenceRule };
+      }
       case "organize_day": return this.organizeDay(userId, daySchema.parse(input));
       case "generate_daily_summary": return this.dailySummary(userId, daySchema.parse(input));
       case "create_portal_link": return this.portalAuth.createAccessLink(userId);
       case "clear_memory": return this.requestConfirmation(userId, toolName, {});
+      case "create_information_routine": return this.informationRoutines.create(userId, input);
+      case "list_information_routines": return this.informationRoutines.list(userId);
+      case "update_information_routine": return this.requestConfirmation(userId, toolName, input);
+      case "cancel_information_routine": return this.requestConfirmation(userId, toolName, informationRoutineIdSchema.parse(input));
+      case "get_user_location": return this.informationRoutines.getLocation(userId);
+      case "set_user_location": return this.informationRoutines.setLocation(userId, userLocationSchema.parse(input).location);
+      case "clear_user_location": return this.requestConfirmation(userId, toolName, {});
     }
   }
 
@@ -94,7 +117,11 @@ export class AiToolsService {
       case "cancel_appointment": return this.appointments.cancel(userId, appointmentIdSchema.parse(input).appointmentId);
       case "delete_task": return this.tasks.delete(userId, taskIdSchema.parse(input).taskId);
       case "cancel_reminder": return this.reminders.cancel(userId, reminderIdSchema.parse(input).reminderId);
+      case "update_routine": { const v = routineChangeSchema.parse(input); return this.reminders.updateRoutine(userId, v.reminderId, v.intervalMinutes); }
       case "clear_memory": return this.memory.clear(userId);
+      case "update_information_routine": return this.informationRoutines.update(userId, input);
+      case "cancel_information_routine": return this.informationRoutines.cancel(userId, informationRoutineIdSchema.parse(input).routineId);
+      case "clear_user_location": return this.informationRoutines.clearLocation(userId);
       default: throw new BadRequestException("Esta ação não exige confirmação.");
     }
   }
@@ -159,7 +186,7 @@ export class AiToolsService {
     const { userId: _ignoredUserId, ...safeInput } = input as Record<string, unknown>;
     return Object.fromEntries(Object.entries(safeInput).map(([key, value]) => [
       key,
-      (key === "title" || key === "description" || key === "message") && typeof value === "string"
+      (key === "title" || key === "description" || key === "message" || key === "prompt" || key === "location") && typeof value === "string"
         ? this.cleanPresentationText(value)
         : value,
     ]));

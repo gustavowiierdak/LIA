@@ -44,6 +44,8 @@ export class AdminController {
       whatsappIdUpdated: input.whatsappId !== undefined,
       timezoneUpdated: input.timezone !== undefined,
       statusUpdated: input.isActive !== undefined,
+      accountStatus: input.accountStatus,
+      trialEndsAt: input.trialEndsAt,
       provider: input.provider,
     });
     return user;
@@ -106,6 +108,9 @@ export class AdminController {
       evolutionInstanceUpdated: Boolean(input.evolutionInstance),
       evolutionApiKeyUpdated: Boolean(input.evolutionApiKey),
       evolutionWebhookApiKeyUpdated: Boolean(input.evolutionWebhookApiKey),
+      telegramBotTokenUpdated: Boolean(input.telegramBotToken),
+      telegramWebhookSecretUpdated: Boolean(input.telegramWebhookSecret),
+      telegramWebhookUrlUpdated: Boolean(input.telegramWebhookUrl),
     });
     return settings;
   }
@@ -113,6 +118,18 @@ export class AdminController {
   @Post("whatsapp-settings/test-evolution")
   @AdminRoles(AdminRole.SUPER_ADMIN)
   testEvolution() { return this.whatsappConfiguration.testEvolution(); }
+
+  @Post("whatsapp-settings/test-telegram")
+  @AdminRoles(AdminRole.SUPER_ADMIN)
+  testTelegram() { return this.whatsappConfiguration.testTelegram(); }
+
+  @Post("whatsapp-settings/register-telegram-webhook")
+  @AdminRoles(AdminRole.SUPER_ADMIN)
+  async registerTelegramWebhook(@CurrentAdmin() admin: AdminRequest["admin"]) {
+    const result = await this.whatsappConfiguration.registerTelegramWebhook();
+    await this.audit.record(admin!.id, "telegram_webhook_registered", undefined, { active: result.status === "connected" });
+    return result;
+  }
 
   @Post("reminders/:reminderId/retry")
   @AdminRoles(AdminRole.SUPER_ADMIN, AdminRole.OPERATIONS)

@@ -1,5 +1,5 @@
 export type InboundWhatsAppMessage = {
-  provider: "meta" | "evolution";
+  provider: "meta" | "evolution" | "telegram";
   externalId: string;
   waId: string;
   phone: string;
@@ -15,7 +15,7 @@ export type InboundWhatsAppMessage = {
 };
 
 export interface WhatsAppProvider {
-  readonly name: "meta" | "evolution";
+  readonly name: "meta" | "evolution" | "telegram";
   sendText(to: string, body: string): Promise<{ externalId?: string }>;
   downloadMedia?(mediaId: string): Promise<{ data: Buffer; mimeType: string }>;
 }

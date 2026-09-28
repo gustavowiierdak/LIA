@@ -1,0 +1,21 @@
+import assert = require("node:assert/strict");
+import { encodeDailyRoutine, nextDailyRoutineOccurrence } from "@assessor/contracts";
+import { nextReminderOccurrence } from "../apps/worker/src/main";
+
+const schedule = { timezone: "America/Sao_Paulo", intervalMinutes: 1, startMinute: 480, endMinute: 1080 };
+const next = (date: string) => nextDailyRoutineOccurrence(schedule, new Date(date)).toISOString();
+assert.equal(next("2026-09-25T10:00:00Z"), "2026-09-25T11:00:00.000Z");
+assert.equal(next("2026-09-25T11:00:00Z"), "2026-09-25T11:01:00.000Z");
+assert.equal(next("2026-09-25T20:59:00Z"), "2026-09-25T21:00:00.000Z");
+assert.equal(next("2026-09-25T21:00:00Z"), "2026-09-26T11:00:00.000Z");
+const overnight = { ...schedule, startMinute: 1320, endMinute: 120, intervalMinutes: 60 };
+assert.equal(nextDailyRoutineOccurrence(overnight, new Date("2026-09-26T04:00:00Z")).toISOString(), "2026-09-26T05:00:00.000Z");
+assert.throws(() => encodeDailyRoutine({ ...schedule, intervalMinutes: 0 }));
+assert.throws(() => encodeDailyRoutine({ ...schedule, timezone: "Invalid/Timezone" }));
+const count = "DTSTART:20260925T190000Z\nRRULE:FREQ=MINUTELY;COUNT=2";
+assert.equal(nextReminderOccurrence(count, new Date("2026-09-25T19:00:00Z"), new Date("2026-09-25T19:00:00Z"))?.toISOString(), "2026-09-25T19:01:00.000Z");
+assert.equal(nextReminderOccurrence(count, new Date("2026-09-25T19:01:00Z"), new Date("2026-09-25T19:01:00Z")), null);
+const interval = "DTSTART:20260925T190000Z\nRRULE:FREQ=MINUTELY;INTERVAL=1;UNTIL=20260925T200000Z";
+assert.equal(nextReminderOccurrence(interval, new Date("2026-09-25T19:00:00Z"), new Date("2026-09-25T19:25:43Z"))?.toISOString(), "2026-09-25T19:26:00.000Z");
+assert.equal(nextReminderOccurrence(interval, new Date("2026-09-25T19:00:00Z"), new Date("2026-09-25T20:01:00Z")), null);
+console.log("PASS 11 verificações: janela diária, um minuto, virada do dia, janela noturna, validação, COUNT, UNTIL e recuperação sem avalanche de atrasados.");

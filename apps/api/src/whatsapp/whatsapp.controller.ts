@@ -41,6 +41,7 @@ export class WhatsAppController {
     if (configuredApiKey && apiKey !== configuredApiKey) throw new UnauthorizedException("Webhook Evolution não autorizado.");
     const message = payload.data?.message;
     const remoteJid = payload.data?.key?.remoteJid ?? "";
+    if (remoteJid.endsWith("@g.us") || remoteJid.endsWith("@broadcast")) return { ignored: true, reason: "private_chats_only" };
     const phone = remoteJid.replace(/@.*$/, "");
     if (!message || !phone || payload.data?.key?.fromMe) return { ignored: true };
     const text = message.conversation ?? message.extendedTextMessage?.text;
@@ -61,6 +62,49 @@ export class WhatsAppController {
     });
   }
 
+  @Post("telegram")
+  @HttpCode(200)
+  async receiveTelegram(@Body() payload: any, @Headers("x-telegram-bot-api-secret-token") secret?: string) {
+    const configuredSecret = await this.configuration.telegramWebhookSecret();
+    this.verifyTelegramSecret(secret, configuredSecret);
+    const updateId = payload.update_id;
+    if (updateId === undefined) return { ignored: true };
+    const callback = payload.callback_query;
+    if (callback) {
+      if (callback.message?.chat?.type !== "private" || callback.from?.is_bot) return { ignored: true, reason: "private_chats_only" };
+      return this.whatsapp.processTelegramCallback({
+        updateId: String(updateId),
+        callbackQueryId: String(callback.id ?? ""),
+        userId: String(callback.from?.id ?? ""),
+        chatId: String(callback.message?.chat?.id ?? ""),
+        messageId: Number(callback.message?.message_id),
+        messageText: String(callback.message?.text ?? ""),
+        data: String(callback.data ?? ""),
+        raw: payload,
+      });
+    }
+    const message = payload.message;
+    if (!message) return { ignored: true };
+    if (message.chat?.type !== "private" || message.from?.is_bot) return { ignored: true, reason: "private_chats_only" };
+    const activation = message.text?.match(/^\/start(?:@\w+)?\s+lia_([A-Z2-9]{12})$/i);
+    const text = activation ? `VINCULAR ${activation[1]}` : message.text === "/start" ? "oi" : message.text ?? message.caption;
+    const audio = message.voice ?? message.audio;
+    const userId = String(message.from?.id ?? "");
+    const chatId = String(message.chat?.id ?? "");
+    if (!userId || !chatId) return { ignored: true };
+    return this.whatsapp.processInbound({
+      provider: "telegram",
+      externalId: String(updateId),
+      waId: userId,
+      phone: chatId,
+      type: text ? "text" : audio?.file_id ? "audio" : "unknown",
+      text,
+      mediaId: audio?.file_id,
+      mimeType: audio?.mime_type ?? (message.voice ? "audio/ogg" : undefined),
+      raw: payload,
+    });
+  }
+
   private verifyMetaSignature(signature?: string, rawBody?: Buffer) {
     const secret = process.env.META_APP_SECRET;
     if (!secret) return; // desenvolvimento local; produção deve sempre configurar META_APP_SECRET.
@@ -68,6 +112,15 @@ export class WhatsAppController {
     const expected = `sha256=${createHmac("sha256", secret).update(rawBody).digest("hex")}`;
     if (expected.length !== signature.length || !timingSafeEqual(Buffer.from(expected), Buffer.from(signature))) {
       throw new UnauthorizedException("Assinatura Meta inválida.");
+    }
+  }
+
+  private verifyTelegramSecret(received?: string, configured?: string) {
+    if (!received || !configured) throw new UnauthorizedException("Webhook Telegram não autorizado.");
+    const receivedBuffer = Buffer.from(received);
+    const configuredBuffer = Buffer.from(configured);
+    if (receivedBuffer.length !== configuredBuffer.length || !timingSafeEqual(receivedBuffer, configuredBuffer)) {
+      throw new UnauthorizedException("Webhook Telegram não autorizado.");
     }
   }
 }

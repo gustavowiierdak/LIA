@@ -39,6 +39,18 @@ export class AppointmentsService {
     return this.prisma.appointment.update({ where: { id: appointmentId }, data: { status: "CANCELLED" } });
   }
 
+  async complete(userId: string, appointmentId: string) {
+    const record = await this.prisma.appointment.findFirst({
+      where: { id: appointmentId, userId, status: "SCHEDULED" },
+    });
+    if (!record) throw new NotFoundException("Compromisso não encontrado.");
+    if (record.startAt > new Date()) throw new ConflictException("Esse compromisso ainda não começou.");
+    return this.prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { status: "COMPLETED", completedAt: new Date() },
+    });
+  }
+
   private assertRange(startAt: Date, endAt: Date) {
     if (endAt <= startAt) throw new ConflictException("O fim precisa ser posterior ao início.");
   }

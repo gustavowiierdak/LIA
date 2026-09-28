@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS "RpgAchievement";
+DROP TABLE IF EXISTS "DailyRpgProgress";
+DROP TABLE IF EXISTS "XpTransaction";
+DROP TABLE IF EXISTS "RpgProfile";

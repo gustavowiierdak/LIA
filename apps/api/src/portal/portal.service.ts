@@ -6,7 +6,17 @@ export class PortalService {
   constructor(private readonly prisma: PrismaService) {}
 
   async dashboard(userId: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, phone: true, timezone: true } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        timezone: true,
+        customerAccount: { select: { email: true, status: true, trialEndsAt: true } },
+        whatsappIdentities: { select: { provider: true, phone: true, verifiedAt: true }, orderBy: { verifiedAt: "desc" } },
+      },
+    });
     if (!user) throw new NotFoundException("Usuário não encontrado.");
     const today = this.dayRange(user.timezone);
     const nextMonth = new Date(today.end); nextMonth.setUTCDate(nextMonth.getUTCDate() + 31);
@@ -24,7 +34,12 @@ export class PortalService {
     const preferences = this.readPreferences(preferencesRows);
     const personalization = this.personalization(memory, user.name, priorities, todayAppointments.length, overdueCount);
     return {
-      user,
+      user: { id: user.id, name: user.name, phone: user.phone, timezone: user.timezone },
+      account: user.customerAccount ? {
+        ...user.customerAccount,
+        linked: user.whatsappIdentities.length > 0,
+        identities: user.whatsappIdentities,
+      } : null,
       preferences,
       personalization,
       today: { appointments: todayAppointments, tasks: tasks.slice(0, 8), reminders: reminders.slice(0, 6), priorities, overdueCount },

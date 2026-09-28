@@ -1,6 +1,6 @@
-export type PortalSession = { accessToken: string; user: { id: string; name: string | null; phone: string; timezone: string } };
+export type PortalSession = { user: { id: string; name: string | null; phone: string; timezone: string } };
 
-const SESSION_KEY = "lia.portal.session.v1";
+const SESSION_KEY = "lia.portal.session.v2";
 
 export function getPortalSession(): PortalSession | null {
   if (typeof window === "undefined") return null;
@@ -10,5 +10,8 @@ export function getPortalSession(): PortalSession | null {
   } catch { return null; }
 }
 
-export function savePortalSession(session: PortalSession) { window.localStorage.setItem(SESSION_KEY, JSON.stringify(session)); }
-export function clearPortalSession() { window.localStorage.removeItem(SESSION_KEY); }
+export function savePortalSession(session: PortalSession) {
+  window.localStorage.removeItem("lia.portal.session.v1");
+  window.localStorage.setItem(SESSION_KEY, JSON.stringify({ user: session.user }));
+}
+export function clearPortalSession() { window.localStorage.removeItem(SESSION_KEY); window.localStorage.removeItem("lia.portal.session.v1"); }

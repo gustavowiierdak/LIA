@@ -1,6 +1,14 @@
-import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength } from "class-validator";
+import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, Matches, MaxLength } from "class-validator";
 
 export class UpdateAdminUserDto {
+  @IsOptional()
+  @IsIn(["PENDING_PAYMENT", "TRIAL", "ACTIVE", "PAST_DUE", "SUSPENDED", "CANCELLED"])
+  accountStatus?: "PENDING_PAYMENT" | "TRIAL" | "ACTIVE" | "PAST_DUE" | "SUSPENDED" | "CANCELLED";
+
+  @IsOptional()
+  @IsISO8601()
+  trialEndsAt?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(80)
@@ -26,6 +34,6 @@ export class UpdateAdminUserDto {
   isActive?: boolean;
 
   @IsOptional()
-  @IsIn(["meta", "evolution"])
-  provider?: "meta" | "evolution";
+  @IsIn(["meta", "evolution", "telegram"])
+  provider?: "meta" | "evolution" | "telegram";
 }

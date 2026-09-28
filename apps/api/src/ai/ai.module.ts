@@ -8,6 +8,8 @@ import { RoutineWorkflowService } from "./routine-workflow.service";
 import { PortalModule } from "../portal/portal.module";
 import { MemoryModule } from "../memory/memory.module";
 import { ConfigurationModule } from "../configuration/configuration.module";
+import { ActionReminderWorkflowService } from "./action-reminder-workflow.service";
+import { InformationRoutinesModule } from "../information-routines/information-routines.module";
 
-@Module({ imports: [AppointmentsModule, TasksModule, RemindersModule, PortalModule, MemoryModule, ConfigurationModule], providers: [AiToolsService, RoutineWorkflowService, AiOrchestratorService], exports: [AiToolsService, AiOrchestratorService] })
+@Module({ imports: [AppointmentsModule, TasksModule, RemindersModule, InformationRoutinesModule, PortalModule, MemoryModule, ConfigurationModule], providers: [AiToolsService, ActionReminderWorkflowService, RoutineWorkflowService, AiOrchestratorService], exports: [AiToolsService, AiOrchestratorService] })
 export class AiModule {}

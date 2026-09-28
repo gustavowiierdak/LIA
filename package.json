@@ -9,6 +9,12 @@
   "scripts": {
     "dev": "concurrently -n api,web,worker -c blue,green,magenta \"npm run dev -w @assessor/api\" \"npm run dev -w @assessor/web\" \"npm run dev -w @assessor/worker\"",
     "build": "npm run build -w @assessor/contracts && npm run build -w @assessor/api && npm run build -w @assessor/worker && npm run build -w @assessor/web",
+    "test:assistant": "node node_modules/ts-node/dist/bin.js --project apps/api/tsconfig.json scripts/test-assistant-scenarios.ts",
+    "test:assistant:delivery": "node node_modules/ts-node/dist/bin.js --project apps/api/tsconfig.json scripts/test-assistant-delivery.ts",
+    "test:routines": "node node_modules/ts-node/dist/bin.js --project apps/api/tsconfig.json scripts/test-routine-schedule.ts",
+    "test:routines:changes": "node node_modules/ts-node/dist/bin.js --project apps/api/tsconfig.json scripts/test-routine-changes.ts",
+    "test:onboarding": "node node_modules/ts-node/dist/bin.js --project apps/api/tsconfig.json scripts/test-customer-onboarding.ts",
+    "test:billing": "node node_modules/ts-node/dist/bin.js --project apps/api/tsconfig.json scripts/test-billing.ts",
     "db:generate": "npm run generate -w @assessor/database",
     "db:migrate": "npm run migrate -w @assessor/database",
     "lint": "npm run lint -ws --if-present"

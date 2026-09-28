@@ -1,18 +1,39 @@
 import axios from "axios";
-import { createDecipheriv, scryptSync } from "crypto";
 import type { PrismaClient } from "@assessor/database/generated";
+import { reminderKeyboard } from "@assessor/contracts";
+import { decryptStoredSetting } from "./runtime-settings";
+
+type ReminderOptions = { acknowledgementReminderId?: string; acknowledgementButtonText?: string; reminderMessage?: string; recurring?: boolean };
 
 const settings = {
   provider: "whatsapp_provider",
   evolutionApiUrl: "evolution_api_url",
   evolutionApiKey: "evolution_api_key",
   evolutionInstance: "evolution_instance",
+  telegramBotToken: "telegram_bot_token",
 } as const;
 
-export async function sendWhatsAppText(prisma: PrismaClient, to: string, body: string) {
+export async function sendChannelText(
+  prisma: PrismaClient,
+  userId: string,
+  fallbackAddress: string,
+  body: string,
+  options?: ReminderOptions,
+) {
   const runtime = await loadRuntimeConfiguration(prisma);
-  if (runtime.provider === "evolution") return { externalId: await sendEvolution(to, body, runtime.evolution), provider: "evolution" as const };
-  return { externalId: await sendMeta(to, body), provider: "meta" as const };
+  const identities = await prisma.whatsAppIdentity.findMany({
+    where: { userId },
+    orderBy: [{ verifiedAt: "desc" }, { createdAt: "desc" }],
+    select: { provider: true, phone: true },
+  });
+  const identity = identities.find((item) => ["telegram", "evolution", "meta"].includes(item.provider));
+  if (identity?.provider === "telegram") return { externalId: await sendTelegram(identity.phone, body, runtime.telegram.botToken, options), provider: "telegram" as const };
+  const acknowledgementReply = options?.acknowledgementButtonText?.toLocaleLowerCase("pt-BR").includes("fui") ? "já fui" : "já fiz";
+  const whatsappBody = options?.acknowledgementReminderId && !options.recurring ? `${body}\n\nResponda *${acknowledgementReply}* para parar os avisos.` : body;
+  if (identity?.provider === "evolution") return { externalId: await sendEvolution(identity.phone, whatsappBody, runtime.evolution), provider: "evolution" as const };
+  if (identity?.provider === "meta") return { externalId: await sendMeta(identity.phone, whatsappBody), provider: "meta" as const };
+  if (runtime.provider === "evolution") return { externalId: await sendEvolution(fallbackAddress, whatsappBody, runtime.evolution), provider: "evolution" as const };
+  return { externalId: await sendMeta(fallbackAddress, whatsappBody), provider: "meta" as const };
 }
 
 async function sendMeta(to: string, body: string) {
@@ -30,6 +51,45 @@ async function sendEvolution(to: string, body: string, config: { apiUrl?: string
   return data.key?.id as string | undefined;
 }
 
+async function sendTelegram(to: string, body: string, token?: string, options?: ReminderOptions) {
+  if (!token) throw new Error("Telegram não configurado.");
+  const { data } = await axios.post<{ ok: boolean; result?: { message_id: number }; description?: string }>(
+    `https://api.telegram.org/bot${token}/sendMessage`,
+    {
+      chat_id: to,
+      text: toTelegramHtml(body),
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+      ...(options?.acknowledgementReminderId ? {
+        reply_markup: reminderKeyboard(options.acknowledgementReminderId, options.reminderMessage ?? body),
+      } : {}),
+    },
+  );
+  if (!data.ok || !data.result) throw new Error(data.description ?? "O Telegram não confirmou o envio.");
+  return String(data.result.message_id);
+}
+
+function toTelegramHtml(value: string) {
+  const urls: string[] = [];
+  const withPlaceholders = value.replace(/https?:\/\/[^\s<>]+/g, (url) => {
+    const clean = url.replace(/[.,;!?]+$/, "");
+    const punctuation = url.slice(clean.length);
+    const index = urls.push(clean) - 1;
+    return `LIAURLPLACEHOLDER${index}END${punctuation}`;
+  });
+  return withPlaceholders
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\*([^*\n]+)\*/g, "<b>$1</b>")
+    .replace(/_([^_\n]+)_/g, "<i>$1</i>")
+    .replace(/LIAURLPLACEHOLDER(\d+)END/g, (_match, rawIndex: string) => {
+      const url = urls[Number(rawIndex)];
+      const escaped = url.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+      return `<a href="${escaped}">${escaped}</a>`;
+    });
+}
+
 async function loadRuntimeConfiguration(prisma: PrismaClient) {
   const rows = await prisma.adminSetting.findMany({ where: { key: { in: Object.values(settings) } }, select: { key: true, value: true } });
   const saved = new Map(rows.map((row) => [row.key, row.value]));
@@ -38,21 +98,11 @@ async function loadRuntimeConfiguration(prisma: PrismaClient) {
     provider,
     evolution: {
       apiUrl: saved.get(settings.evolutionApiUrl) ?? process.env.EVOLUTION_API_URL,
-      apiKey: decrypt(saved.get(settings.evolutionApiKey)) ?? process.env.EVOLUTION_API_KEY,
+      apiKey: decryptStoredSetting(saved.get(settings.evolutionApiKey)) ?? process.env.EVOLUTION_API_KEY,
       instance: saved.get(settings.evolutionInstance) ?? process.env.EVOLUTION_INSTANCE,
     },
+    telegram: {
+      botToken: decryptStoredSetting(saved.get(settings.telegramBotToken)) ?? process.env.TELEGRAM_BOT_TOKEN,
+    },
   };
-}
-
-function decrypt(value?: string) {
-  if (!value) return undefined;
-  const [version, encodedIv, encodedTag, encodedValue] = value.split(".");
-  if (version !== "v1" || !encodedIv || !encodedTag || !encodedValue) throw new Error("A chave da Evolution armazenada está em um formato inválido.");
-  const configuredKey = process.env.APP_ENCRYPTION_KEY;
-  const key = configuredKey
-    ? Buffer.from(configuredKey, "base64").length === 32 ? Buffer.from(configuredKey, "base64") : scryptSync(configuredKey, "lia-ai-settings-v1", 32)
-    : scryptSync(process.env.JWT_SECRET ?? "lia-local-development-secret", "lia-ai-settings-v1", 32);
-  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(encodedIv, "base64url"));
-  decipher.setAuthTag(Buffer.from(encodedTag, "base64url"));
-  return Buffer.concat([decipher.update(Buffer.from(encodedValue, "base64url")), decipher.final()]).toString("utf8");
 }

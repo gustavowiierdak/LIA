@@ -9,6 +9,9 @@ const settingKeys = {
   evolutionApiKey: "evolution_api_key",
   evolutionInstance: "evolution_instance",
   evolutionWebhookApiKey: "evolution_webhook_api_key",
+  telegramBotToken: "telegram_bot_token",
+  telegramWebhookSecret: "telegram_webhook_secret",
+  telegramWebhookUrl: "telegram_webhook_url",
 } as const;
 
 type SettingKey = (typeof settingKeys)[keyof typeof settingKeys];
@@ -22,6 +25,11 @@ export type UpdateWhatsAppConfiguration = {
   evolutionWebhookApiKey?: string;
   resetEvolutionApiKey?: boolean;
   resetEvolutionWebhookApiKey?: boolean;
+  telegramBotToken?: string;
+  telegramWebhookSecret?: string;
+  telegramWebhookUrl?: string;
+  resetTelegramBotToken?: boolean;
+  resetTelegramWebhookSecret?: boolean;
 };
 
 @Injectable()
@@ -40,6 +48,12 @@ export class WhatsAppConfigurationService {
         hasApiKey: Boolean(runtime.evolution.apiKey),
         hasWebhookApiKey: Boolean(runtime.evolution.webhookApiKey),
       },
+      telegram: {
+        configured: Boolean(runtime.telegram.botToken && runtime.telegram.webhookSecret && runtime.telegram.webhookUrl),
+        webhookUrl: runtime.telegram.webhookUrl ?? "",
+        hasBotToken: Boolean(runtime.telegram.botToken),
+        hasWebhookSecret: Boolean(runtime.telegram.webhookSecret),
+      },
     };
   }
 
@@ -54,6 +68,11 @@ export class WhatsAppConfigurationService {
         instance: settings.get(settingKeys.evolutionInstance) ?? this.config.get<string>("EVOLUTION_INSTANCE"),
         webhookApiKey: this.secret(settings.get(settingKeys.evolutionWebhookApiKey)) ?? this.config.get<string>("EVOLUTION_WEBHOOK_API_KEY") ?? this.config.get<string>("EVOLUTION_API_KEY"),
       },
+      telegram: {
+        botToken: this.secret(settings.get(settingKeys.telegramBotToken)) ?? this.config.get<string>("TELEGRAM_BOT_TOKEN"),
+        webhookSecret: this.secret(settings.get(settingKeys.telegramWebhookSecret)) ?? this.config.get<string>("TELEGRAM_WEBHOOK_SECRET"),
+        webhookUrl: settings.get(settingKeys.telegramWebhookUrl) ?? this.config.get<string>("TELEGRAM_WEBHOOK_URL"),
+      },
     };
   }
 
@@ -62,8 +81,17 @@ export class WhatsAppConfigurationService {
     const apiKey = input.evolutionApiKey?.trim();
     const instance = input.evolutionInstance?.trim();
     const webhookApiKey = input.evolutionWebhookApiKey?.trim();
-    if (!input.provider && !apiUrl && !apiKey && !instance && !webhookApiKey && !input.resetEvolutionApiKey && !input.resetEvolutionWebhookApiKey) {
+    const telegramBotToken = input.telegramBotToken?.trim();
+    const telegramWebhookSecret = input.telegramWebhookSecret?.trim();
+    const telegramWebhookUrl = input.telegramWebhookUrl?.trim();
+    if (!input.provider && !apiUrl && !apiKey && !instance && !webhookApiKey && !telegramBotToken && !telegramWebhookSecret && !telegramWebhookUrl && !input.resetEvolutionApiKey && !input.resetEvolutionWebhookApiKey && !input.resetTelegramBotToken && !input.resetTelegramWebhookSecret) {
       throw new BadRequestException("Informe ao menos uma configuração para atualizar.");
+    }
+    if (telegramWebhookUrl) {
+      const pathname = new URL(telegramWebhookUrl).pathname.replace(/\/$/, "");
+      if (pathname !== "/webhooks/telegram") {
+        throw new BadRequestException("A URL pública do Telegram deve terminar com /webhooks/telegram.");
+      }
     }
     if (input.provider) await this.upsert(settingKeys.provider, input.provider);
     if (apiUrl) await this.upsert(settingKeys.evolutionApiUrl, apiUrl.replace(/\/$/, ""));
@@ -72,6 +100,11 @@ export class WhatsAppConfigurationService {
     if (webhookApiKey) await this.upsert(settingKeys.evolutionWebhookApiKey, this.encrypt(webhookApiKey));
     if (input.resetEvolutionApiKey) await this.prisma.adminSetting.deleteMany({ where: { key: settingKeys.evolutionApiKey } });
     if (input.resetEvolutionWebhookApiKey) await this.prisma.adminSetting.deleteMany({ where: { key: settingKeys.evolutionWebhookApiKey } });
+    if (telegramBotToken) await this.upsert(settingKeys.telegramBotToken, this.encrypt(telegramBotToken));
+    if (telegramWebhookSecret) await this.upsert(settingKeys.telegramWebhookSecret, this.encrypt(telegramWebhookSecret));
+    if (telegramWebhookUrl) await this.upsert(settingKeys.telegramWebhookUrl, telegramWebhookUrl.replace(/\/$/, ""));
+    if (input.resetTelegramBotToken) await this.prisma.adminSetting.deleteMany({ where: { key: settingKeys.telegramBotToken } });
+    if (input.resetTelegramWebhookSecret) await this.prisma.adminSetting.deleteMany({ where: { key: settingKeys.telegramWebhookSecret } });
     return this.status();
   }
 
@@ -91,6 +124,76 @@ export class WhatsAppConfigurationService {
   }
 
   async webhookApiKey() { return (await this.runtimeConfiguration()).evolution.webhookApiKey; }
+
+  async telegramWebhookSecret() { return (await this.runtimeConfiguration()).telegram.webhookSecret; }
+
+  async telegramUsername() {
+    const runtime = await this.runtimeConfiguration();
+    if (!runtime.telegram.botToken) throw new Error("Telegram ainda não configurado.");
+    const bot = await this.telegramRequest<{ username?: string }>(runtime.telegram.botToken, "getMe");
+    if (!bot.username || !/^[a-zA-Z0-9_]+$/.test(bot.username)) throw new Error("Bot do Telegram indisponível.");
+    return bot.username;
+  }
+
+  async testTelegram() {
+    const runtime = await this.runtimeConfiguration();
+    if (!runtime.telegram.botToken) return { status: "disconnected" as const, message: "Informe o token do bot do Telegram antes de testar." };
+    try {
+      const [identity, webhook] = await Promise.all([
+        this.telegramRequest<{ id: number; first_name: string; username?: string }>(runtime.telegram.botToken, "getMe"),
+        this.telegramRequest<{ url: string; pending_update_count: number; last_error_message?: string }>(runtime.telegram.botToken, "getWebhookInfo"),
+      ]);
+      const webhookReady = Boolean(webhook.url);
+      return {
+        status: "connected" as const,
+        message: webhookReady
+          ? `Bot @${identity.username ?? identity.first_name} conectado e webhook ativo.`
+          : `Bot @${identity.username ?? identity.first_name} conectado. Falta ativar o webhook.`,
+        bot: { id: String(identity.id), name: identity.first_name, username: identity.username ?? null },
+        webhook: { active: webhookReady, url: webhook.url, pendingUpdates: webhook.pending_update_count, lastError: webhook.last_error_message ?? null },
+      };
+    } catch (error) {
+      return { status: "disconnected" as const, message: this.telegramErrorMessage(error) };
+    }
+  }
+
+  async registerTelegramWebhook() {
+    const runtime = await this.runtimeConfiguration();
+    const { botToken, webhookSecret, webhookUrl } = runtime.telegram;
+    if (!botToken || !webhookSecret || !webhookUrl) {
+      throw new BadRequestException("Salve o token, o segredo e a URL pública do webhook antes de ativar o Telegram.");
+    }
+    const result = await this.telegramRequest<boolean>(botToken, "setWebhook", {
+      url: webhookUrl,
+      secret_token: webhookSecret,
+      allowed_updates: ["message", "callback_query"],
+      drop_pending_updates: false,
+    });
+    if (!result) throw new BadRequestException("O Telegram não confirmou a ativação do webhook.");
+    return this.testTelegram();
+  }
+
+  private async telegramRequest<T>(botToken: string, method: string, body?: object): Promise<T> {
+    const response = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
+      method: body ? "POST" : "GET",
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const payload = await response.json() as { ok?: boolean; result?: T; description?: string };
+    if (!response.ok || !payload.ok || payload.result === undefined) {
+      const error = new Error(payload.description ?? `Telegram respondeu com erro ${response.status}.`) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+    return payload.result;
+  }
+
+  private telegramErrorMessage(error: unknown) {
+    const status = typeof error === "object" && error && "status" in error && typeof error.status === "number" ? error.status : undefined;
+    if (status === 401 || status === 404) return "O Telegram recusou o token do bot. Gere ou copie novamente pelo BotFather.";
+    if (status === 429) return "O Telegram limitou temporariamente as requisições. Aguarde e teste novamente.";
+    return "Não foi possível alcançar o Telegram. Confira o token e a conexão com a internet.";
+  }
 
   private async getSettings() {
     const rows = await this.prisma.adminSetting.findMany({ where: { key: { in: Object.values(settingKeys) } }, select: { key: true, value: true } });

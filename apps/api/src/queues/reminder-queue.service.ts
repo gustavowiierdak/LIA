@@ -16,4 +16,15 @@ export class ReminderQueueService {
     const job = await this.queue.getJob(`reminder-${reminderId}`);
     await job?.remove();
   }
+
+  async cancelAcknowledgement(reminderId: string) {
+    const jobs = await Promise.all([
+      this.queue.getJob(`reminder-ack-${reminderId}-a`),
+      this.queue.getJob(`reminder-ack-${reminderId}-b`),
+    ]);
+    await Promise.all(jobs.map(async (job) => {
+      if (!job || await job.isActive()) return;
+      await job.remove();
+    }));
+  }
 }

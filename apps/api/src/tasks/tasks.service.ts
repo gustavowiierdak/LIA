@@ -18,12 +18,12 @@ export class TasksService {
   async complete(userId: string, taskId: string) {
     const task = await this.prisma.task.findFirst({ where: { id: taskId, userId, status: "PENDING" } });
     if (!task) throw new NotFoundException("Tarefa não encontrada.");
-    return this.prisma.task.update({ where: { id: taskId }, data: { status: "COMPLETED", completedAt: new Date() } });
+    return this.prisma.task.update({ where: { id: taskId, userId }, data: { status: "COMPLETED", completedAt: new Date() } });
   }
 
   async delete(userId: string, taskId: string) {
     const task = await this.prisma.task.findFirst({ where: { id: taskId, userId } });
     if (!task) throw new NotFoundException("Tarefa não encontrada.");
-    return this.prisma.task.delete({ where: { id: taskId } });
+    return this.prisma.task.delete({ where: { id: taskId, userId } });
   }
 }

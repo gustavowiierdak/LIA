@@ -2,7 +2,7 @@
 
 set -u
 
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="/Users/${USER}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 
 runtime_env_path="${LIA_RUNTIME_ENV_PATH:-/Users/${USER}/.lia/runtime.env}"
 set -a
